@@ -33,3 +33,23 @@ The SQLite database is stored at data/dairy.db. Stop the application before copy
 - No AI model makes safety or veterinary decisions.
 
 Do not expose Streamlit to the public internet until authentication, authorization, transport security, deployment hardening, backup, and privacy controls are implemented and reviewed.
+
+
+## Milestone 2: Smart Dairy Operations
+
+The application now includes four additional operational areas:
+
+1. **Cooler monitoring:** record timestamp, cooler ID, temperature, measurement method, operator, review status, and notes. These are manual records; no sensor or PLC integration is included.
+2. **Equipment and maintenance:** register equipment with a unique code, location, installation date and service interval. Record preventive service, repair, calibration, inspection, technician, downtime and next due date.
+3. **Cleaning records:** record area/equipment, cleaning type, SOP reference, chemical/agent, concentration, contact time, performer, verifier and workflow status. Follow the approved site SOP and chemical-manufacturer instructions.
+4. **Batch traceability:** allocate quantities from a collection record to a batch. The application rejects allocations that exceed the source collection quantity or destination batch capacity. Multiple collections can contribute to a batch, and one collection can be split across batches.
+
+The Reports tab can export the new operational tables as CSV files.
+
+### Important limitations
+
+- Temperature thresholds and cleaning acceptance criteria are not configured as universal values. Have the responsible qualified professional define site-specific procedures and limits.
+- No automatic temperature sensor, alert service, calibration verification, cleaning validation, or laboratory integration is included.
+- Allocation is a quantity ledger, not a complete mass-balance system. It does not model processing losses, transfers, yields, returns or inventory adjustments.
+- Existing deployments keep their SQLite database; the new tables are created automatically when the app starts.
+- Keep this prototype on a trusted local computer. Authentication, role permissions, immutable audit logs and encrypted backups are still required before multi-user or production deployment.
