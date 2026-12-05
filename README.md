@@ -20,11 +20,15 @@ A first Python/Streamlit + SQLite starter application is included:
 - Basic milk batch register
 - Quantity × approved rate farmer payment statement calculation
 - Dashboard summaries and CSV exports
+- Cooler temperature log capture with human review status
+- Equipment register and preventive/corrective maintenance history
+- Cleaning and sanitation activity records
+- Quantity-limited collection-to-batch allocation links
 - Windows launcher: run.bat
 
 **Run locally:** Install Python 3.10+, download/clone this repository, and run run.bat on Windows. Alternatively run: python -m pip install -r requirements.txt followed by streamlit run app.py.
 
-See [MVP user guide](docs/MVP_USER_GUIDE.md) for setup and limitations. The MVP is a local prototype and has not been represented as production-ready or independently validated. It currently has no login, no instrument integration, no cloud synchronization, no automated collection-to-batch allocation, and no payment gateway.
+See [MVP user guide](docs/MVP_USER_GUIDE.md) for setup and limitations. The MVP is a local prototype and has not been represented as production-ready or independently validated. It currently has no login, no instrument integration, no cloud synchronization, no sensor/PLC integration, no automatic safety decisions, and no payment gateway. Milestone 2 adds manual cooler readings, equipment/maintenance logs, cleaning records, and quantity-limited collection-to-batch traceability.
 
 ## What the wider project covers
 
@@ -79,7 +83,8 @@ All capacities, costs, equipment selections, and layouts are preliminary plannin
 - [ ] Run and validate the application in the target Windows environment
 - [ ] Add authentication, roles, and audit logs before multi-user deployment
 - [ ] Add offline synchronization and backup/restore workflow
-- [ ] Add collection-to-batch allocation and cooler telemetry
+- [x] Add manual cooler temperature logs, equipment maintenance, cleaning records, and collection-to-batch allocation
+- [ ] Integrate validated cooler telemetry and alert delivery
 - [ ] Confirm site, operating model, stakeholders, and applicable compliance requirements
 - [ ] Confirm cooler, analyser, weighing, and power-system specifications with vendors
 - [ ] Pilot with controlled data and trained operators
