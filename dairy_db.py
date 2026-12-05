@@ -92,3 +92,161 @@ def dashboard_summary(db_path):
     return {"farmers":farmers,"today_litres":float(today_litres),"total_litres":float(total),"open_batches":open_batches}
 
 init_db()
+
+
+# Milestone 2: operational monitoring and traceability
+def add_ops_schema(db_path="data/dairy.db"):
+    with get_connection(db_path) as conn:
+        conn.executescript("""
+        CREATE TABLE IF NOT EXISTS cooler_temperature_logs(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            recorded_at TEXT NOT NULL,
+            temperature_c REAL NOT NULL,
+            cooler_id TEXT NOT NULL DEFAULT 'BMC-01',
+            sensor_or_method TEXT,
+            operator TEXT,
+            workflow_status TEXT NOT NULL DEFAULT 'Recorded - pending review',
+            notes TEXT,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS equipment(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            equipment_code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            location TEXT,
+            installed_date TEXT,
+            service_interval_days INTEGER NOT NULL DEFAULT 90,
+            active INTEGER NOT NULL DEFAULT 1,
+            notes TEXT,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS maintenance_records(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            equipment_id INTEGER NOT NULL REFERENCES equipment(id),
+            maintenance_date TEXT NOT NULL,
+            maintenance_type TEXT NOT NULL,
+            performed_by TEXT,
+            next_due_date TEXT,
+            downtime_minutes INTEGER NOT NULL DEFAULT 0,
+            notes TEXT,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS cleaning_records(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            area_or_equipment TEXT NOT NULL,
+            cleaning_date TEXT NOT NULL,
+            cleaning_type TEXT NOT NULL,
+            method_or_sop TEXT,
+            chemical_or_agent TEXT,
+            concentration TEXT,
+            contact_time_minutes REAL,
+            performed_by TEXT,
+            verified_by TEXT,
+            workflow_status TEXT NOT NULL DEFAULT 'Recorded - pending verification',
+            notes TEXT,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS batch_allocations(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            collection_id INTEGER NOT NULL REFERENCES collections(id),
+            batch_id INTEGER NOT NULL REFERENCES batches(id),
+            allocated_litres REAL NOT NULL CHECK(allocated_litres > 0),
+            allocated_at TEXT NOT NULL,
+            operator TEXT,
+            notes TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_temp_recorded ON cooler_temperature_logs(recorded_at);
+        CREATE INDEX IF NOT EXISTS idx_maintenance_due ON maintenance_records(next_due_date);
+        CREATE INDEX IF NOT EXISTS idx_cleaning_date ON cleaning_records(cleaning_date);
+        CREATE INDEX IF NOT EXISTS idx_alloc_collection ON batch_allocations(collection_id);
+        CREATE INDEX IF NOT EXISTS idx_alloc_batch ON batch_allocations(batch_id);
+        """)
+
+def add_temperature_log(db_path, recorded_at, temperature_c, cooler_id="BMC-01",
+                        sensor_or_method="", operator="", workflow_status="Recorded - pending review", notes=""):
+    with get_connection(db_path) as conn:
+        cur=conn.execute("""INSERT INTO cooler_temperature_logs
+        (recorded_at,temperature_c,cooler_id,sensor_or_method,operator,workflow_status,notes,created_at)
+        VALUES(?,?,?,?,?,?,?,?)""",(recorded_at,float(temperature_c),cooler_id.strip(),sensor_or_method,operator,workflow_status,notes,_now()))
+        return cur.lastrowid
+
+def list_temperature_logs(db_path, limit=300):
+    with get_connection(db_path) as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM cooler_temperature_logs ORDER BY recorded_at DESC,id DESC LIMIT ?",(int(limit),))]
+
+def add_equipment(db_path, equipment_code, name, location="", installed_date="", service_interval_days=90, notes=""):
+    if not equipment_code.strip() or not name.strip(): raise ValueError("Equipment code and name are required.")
+    if int(service_interval_days)<1: raise ValueError("Service interval must be at least one day.")
+    with get_connection(db_path) as conn:
+        try:
+            cur=conn.execute("""INSERT INTO equipment(equipment_code,name,location,installed_date,service_interval_days,notes,created_at)
+            VALUES(?,?,?,?,?,?,?)""",(equipment_code.strip(),name.strip(),location,installed_date,int(service_interval_days),notes,_now()))
+        except sqlite3.IntegrityError as exc: raise ValueError("Equipment code already exists.") from exc
+        return cur.lastrowid
+
+def list_equipment(db_path, active_only=False):
+    with get_connection(db_path) as conn:
+        sql="SELECT * FROM equipment" + (" WHERE active=1" if active_only else "") + " ORDER BY name"
+        return [dict(r) for r in conn.execute(sql)]
+
+def add_maintenance_record(db_path, equipment_id, maintenance_date, maintenance_type,
+                           performed_by="", next_due_date="", downtime_minutes=0, notes=""):
+    if int(downtime_minutes)<0: raise ValueError("Downtime cannot be negative.")
+    with get_connection(db_path) as conn:
+        cur=conn.execute("""INSERT INTO maintenance_records
+        (equipment_id,maintenance_date,maintenance_type,performed_by,next_due_date,downtime_minutes,notes,created_at)
+        VALUES(?,?,?,?,?,?,?,?)""",(int(equipment_id),maintenance_date,maintenance_type,performed_by,next_due_date or None,int(downtime_minutes),notes,_now()))
+        return cur.lastrowid
+
+def list_maintenance_records(db_path, limit=300):
+    with get_connection(db_path) as conn:
+        rows=conn.execute("""SELECT m.*,e.equipment_code,e.name AS equipment_name FROM maintenance_records m
+        JOIN equipment e ON e.id=m.equipment_id ORDER BY m.maintenance_date DESC,m.id DESC LIMIT ?""",(int(limit),))
+        return [dict(r) for r in rows]
+
+def add_cleaning_record(db_path, area_or_equipment, cleaning_date, cleaning_type, method_or_sop="",
+                        chemical_or_agent="", concentration="", contact_time_minutes=None,
+                        performed_by="", verified_by="", workflow_status="Recorded - pending verification", notes=""):
+    if not area_or_equipment.strip(): raise ValueError("Area or equipment is required.")
+    if contact_time_minutes is not None and float(contact_time_minutes)<0: raise ValueError("Contact time cannot be negative.")
+    with get_connection(db_path) as conn:
+        cur=conn.execute("""INSERT INTO cleaning_records
+        (area_or_equipment,cleaning_date,cleaning_type,method_or_sop,chemical_or_agent,concentration,
+         contact_time_minutes,performed_by,verified_by,workflow_status,notes,created_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",(area_or_equipment.strip(),cleaning_date,cleaning_type,method_or_sop,
+        chemical_or_agent,concentration,contact_time_minutes,performed_by,verified_by,workflow_status,notes,_now()))
+        return cur.lastrowid
+
+def list_cleaning_records(db_path, limit=300):
+    with get_connection(db_path) as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM cleaning_records ORDER BY cleaning_date DESC,id DESC LIMIT ?",(int(limit),))]
+
+def allocate_collection_to_batch(db_path, collection_id, batch_id, allocated_litres, operator="", notes=""):
+    qty=float(allocated_litres)
+    if qty<=0: raise ValueError("Allocated quantity must be greater than zero.")
+    with get_connection(db_path) as conn:
+        collection=conn.execute("SELECT quantity_litres FROM collections WHERE id=?",(int(collection_id),)).fetchone()
+        batch=conn.execute("SELECT quantity_litres FROM batches WHERE id=?",(int(batch_id),)).fetchone()
+        if collection is None: raise ValueError("Collection record was not found.")
+        if batch is None: raise ValueError("Batch record was not found.")
+        used_collection=conn.execute("SELECT COALESCE(SUM(allocated_litres),0) n FROM batch_allocations WHERE collection_id=?",(int(collection_id),)).fetchone()["n"]
+        used_batch=conn.execute("SELECT COALESCE(SUM(allocated_litres),0) n FROM batch_allocations WHERE batch_id=?",(int(batch_id),)).fetchone()["n"]
+        if used_collection+qty>collection["quantity_litres"]+1e-9:
+            raise ValueError("Allocation exceeds the collection's unallocated quantity.")
+        if used_batch+qty>batch["quantity_litres"]+1e-9:
+            raise ValueError("Allocation exceeds the batch's remaining capacity.")
+        cur=conn.execute("""INSERT INTO batch_allocations(collection_id,batch_id,allocated_litres,allocated_at,operator,notes)
+        VALUES(?,?,?,?,?,?)""",(int(collection_id),int(batch_id),qty,_now(),operator,notes))
+        return cur.lastrowid
+
+def list_batch_allocations(db_path, limit=500):
+    with get_connection(db_path) as conn:
+        rows=conn.execute("""SELECT a.*,c.collection_date,c.quantity_litres AS collection_litres,
+        f.name AS farmer_name,b.batch_code,b.batch_date,b.quantity_litres AS batch_litres
+        FROM batch_allocations a JOIN collections c ON c.id=a.collection_id
+        JOIN farmers f ON f.id=c.farmer_id JOIN batches b ON b.id=a.batch_id
+        ORDER BY a.id DESC LIMIT ?""",(int(limit),))
+        return [dict(r) for r in rows]
+
+# Ensure new tables are created for existing installations as well as fresh databases.
+add_ops_schema()
